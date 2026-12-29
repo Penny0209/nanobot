@@ -556,7 +556,8 @@ class GrepTool(_SearchTool):
         if _is_binary(raw):
             return None
         try:
-            content = raw.decode("utf-8")
+            # Match read_file's CRLF normalization before it numbers text lines.
+            content = raw.decode("utf-8").replace("\r\n", "\n")
         except UnicodeDecodeError:
             return None
         return DocumentLineSource(

@@ -13,6 +13,7 @@ from zipfile import ZipFile
 import pytest
 from agent.session_helpers import make_agent_loop
 
+from nanobot.agent.tools.filesystem import ReadFileTool
 from nanobot.agent.tools.registry import ToolRegistry, is_tool_error_result
 from nanobot.agent.tools.search import FindFilesTool, GrepTool
 from nanobot.agent.tools.web import WebSearchTool
@@ -1134,3 +1135,32 @@ async def test_grep_xlsx_literal_tabs_keep_source_cell(
     assert f"sheet='Data',row=1,cell={expected_cell}" in result
     extracted = "\t".join(cell if cell is not None else "" for cell in cells)
     assert f"> 2 [sheet='Data',row=1]| {extracted}" in result
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("separator", "expected_line"),
+    [
+        (b"\n", 2),
+        (b"\r\n", 2),
+        (b"\r", 2),
+        (b"\r\r\n", 2),
+        (b"\r\n\r\n", 3),
+        (b"\r\n\r\r\n", 3),
+        (b"\r\r\r\n", 3),
+    ],
+)
+async def test_grep_text_locator_round_trips_to_read_file(
+    tmp_path: Path, separator: bytes, expected_line: int,
+) -> None:
+    path = tmp_path / "report.txt"
+    path.write_bytes(separator.join([b"first", b"DECIDED", b"last"]))
+    result = await GrepTool(workspace=tmp_path).execute(
+        pattern="^DECIDED$", path=path.name, output_mode="content", context_before=0, context_after=0,
+    )
+    match = re.search(r"report\.txt:(\d+)", result)
+    assert match is not None
+    offset = int(match[1])
+    assert f"> {offset}| DECIDED" in result
+    line = await ReadFileTool(workspace=tmp_path).execute(path=path.name, offset=offset, limit=1)
+    assert line.splitlines()[0] == f"{expected_line}| DECIDED"
