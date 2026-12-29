@@ -511,6 +511,39 @@ def _history_job(service: CronService):
     )
 
 
+async def test_remove_same_job_twice(tmp_path: Path) -> None:
+    service = CronService(tmp_path / "jobs.json")
+    job = _history_job(service)
+    tools = _registry(service)
+    args = {"action": "remove", "job_id": job.id}
+
+    removed = await tools.execute("cron", args)
+    assert not is_tool_error_result(removed)
+    assert removed == f"Removed job {job.id}"
+    assert service.get_job(job.id) is None
+
+    missing = await tools.execute("cron", args)
+    assert is_tool_error_result(missing)
+    assert f"Job {job.id} not found" in missing
+
+
+@pytest.mark.parametrize("name", ["dream", "other"])
+async def test_remove_system_job_returns_tool_error(tmp_path: Path, name: str) -> None:
+    service = CronService(tmp_path / "jobs.json")
+    job = service.register_system_job(CronJob(
+        id=name,
+        name=name,
+        schedule=CronSchedule(kind="every", every_ms=60_000),
+        payload=CronPayload(kind="system_event"),
+    ))
+
+    result = await _registry(service).execute("cron", {"action": "remove", "job_id": job.id})
+    assert is_tool_error_result(result)
+    assert f"Cannot remove job `{job.id}`." in result
+    assert service.get_job(job.id) == job
+    assert job.enabled
+
+
 @pytest.mark.parametrize("limit", [2, 2.0])
 async def test_history_reads_recent_runs_without_changing_job(tmp_path: Path, monkeypatch, limit) -> None:
     now = 1773673200000
